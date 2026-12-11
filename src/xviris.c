@@ -83,7 +83,7 @@ typedef struct {
 static int      irisError     PARM((const char *, const char *));
 static byte    *getimagedata  PARM((FILE *, IMAGE *));
 static void     interleaverow PARM((byte *, byte *, int, int));
-static void     expandrow     PARM((byte *, byte *, int));
+static void     expandrow     PARM((byte *, byte *, int, size_t, int));
 static void     readtab       PARM((FILE *, u_long *, int));
 static void     addimgtag     PARM((byte *, int, int));
 
@@ -247,7 +247,7 @@ static byte *getimagedata(FILE *fp, IMAGE *img)
   byte   *base, *lptr;
   byte   *verdat;
   int     y, z, tablen;
-  int     xsize, ysize, zsize;
+  int     xsize, ysize, zsize, planes;
   int     bpp, rle, cur, badorder;
   int     rlebuflen, npixels, bufsize;
 
@@ -264,6 +264,9 @@ static byte *getimagedata(FILE *fp, IMAGE *img)
   xsize = img->xsize;   /* all three are > 0 (checked by caller), <= 65535 */
   ysize = img->ysize;
   zsize = img->zsize;
+  /* only the first 4 planes are read: plane z goes to byte 3-z of a pixel, so a 5th plane
+     (in a damaged file) would be written before the pixel */
+  planes = zsize > 4 ? 4 : zsize;
   npixels = xsize * ysize;  /* 65535*65535 = (2^32 - 131071) max */
   if (npixels/xsize != ysize) {
     loaderr = "IRIS image dimensions out of range";
@@ -326,7 +329,7 @@ static byte *getimagedata(FILE *fp, IMAGE *img)
     addimgtag(base,xsize,ysize);
 
     if (badorder) {
-      for (z=0; z<zsize; z++) {
+      for (z=0; z<planes; z++) {
 	lptr = base;
 	for (y=0; y<ysize; y++) {
 	  if (cur != starttab[y+z*ysize]) {
@@ -342,7 +345,7 @@ static byte *getimagedata(FILE *fp, IMAGE *img)
 
 	  fread(rledat, (size_t) lengthtab[y+z*ysize], (size_t) 1, fp);
 	  cur += lengthtab[y+z*ysize];
-	  expandrow(lptr,rledat,3-z);
+	  expandrow(lptr,rledat,3-z, (size_t) lengthtab[y+z*ysize], xsize);
 	  lptr += (xsize * 4);
 	}
       }
@@ -350,15 +353,22 @@ static byte *getimagedata(FILE *fp, IMAGE *img)
     else {
       lptr = base;
       for (y=0; y<ysize; y++) {
-	for (z=0; z<zsize; z++) {
+	for (z=0; z<planes; z++) {
 	  if (cur != starttab[y+z*ysize]) {
 	    fseek(fp, (long) starttab[y+z*ysize], 0);
 	    cur = starttab[y+z*ysize];
 	  }
 
+	  /* the same check as in the badorder case: a damaged length would overflow rledat */
+	  if (lengthtab[y+z*ysize]>rlebuflen) {
+	    free(starttab); free(lengthtab); free(rledat); free(base);
+	    loaderr = "rlebuf too small (corrupt image file?)";
+	    return (byte *) NULL;
+	  }
+
 	  fread(rledat, (size_t) lengthtab[y+z*ysize], (size_t) 1, fp);
 	  cur += lengthtab[y+z*ysize];
-	  expandrow(lptr,rledat,3-z);
+	  expandrow(lptr,rledat,3-z, (size_t) lengthtab[y+z*ysize], xsize);
 	}
 	lptr += (xsize * 4);
       }
@@ -384,7 +394,7 @@ static byte *getimagedata(FILE *fp, IMAGE *img)
 
     fseek(fp,512L,0);
 
-    for (z=0; z<zsize; z++) {
+    for (z=0; z<planes; z++) {
       lptr = base;
       for (y=0; y<ysize; y++) {
 	fread(verdat, (size_t) xsize, (size_t) 1,fp);
@@ -411,47 +421,29 @@ static void interleaverow(byte *lptr, byte *cptr, int z, int n)
 
 
 /******************************************/
-static void expandrow(byte *optr, byte *iptr, int z)
+/* stops at the end of the row's data ('length' bytes) and after 'width' pixels, so that a
+   damaged file can't make it read past rledat or write past the row */
+static void expandrow(byte *optr, byte *iptr, int z, size_t length, int width)
 {
-  byte pixel, count;
+  byte  pixel, count;
+  byte *iend = iptr + length;
+  int   left = width;
 
   optr += z;
-  while (1) {
+  while (iptr < iend && left > 0) {
     pixel = *iptr++;
     if ( !(count = (pixel & 0x7f)) ) return;
+    if (count > left) count = left;
+    left -= count;
     if (pixel & 0x80) {
-      while (count>=8) {
-	optr[0*4] = iptr[0];
-	optr[1*4] = iptr[1];
-	optr[2*4] = iptr[2];
-	optr[3*4] = iptr[3];
-	optr[4*4] = iptr[4];
-	optr[5*4] = iptr[5];
-	optr[6*4] = iptr[6];
-	optr[7*4] = iptr[7];
-	optr += 8*4;
-	iptr += 8;
-	count -= 8;
-      }
-      while(count--) {
+      while (count-- && iptr < iend) {
 	*optr = *iptr++;
 	optr+=4;
       }
     }
     else {
+      if (iptr >= iend) return;
       pixel = *iptr++;
-      while(count>=8) {
-	optr[0*4] = pixel;
-	optr[1*4] = pixel;
-	optr[2*4] = pixel;
-	optr[3*4] = pixel;
-	optr[4*4] = pixel;
-	optr[5*4] = pixel;
-	optr[6*4] = pixel;
-	optr[7*4] = pixel;
-	optr += 8*4;
-	count -= 8;
-      }
       while(count--) {
 	*optr = pixel;
 	optr+=4;
