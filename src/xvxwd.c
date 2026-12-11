@@ -122,6 +122,8 @@ int LoadXWD(char *fname, PICINFO *pinfo)
   FILE  *ifp;
 
   bname          = BaseName(fname);
+  pic8           = (byte *) NULL;   /* still pointed at the previous file's picture */
+  pic24          = (byte *) NULL;
   pinfo->pic     = (byte *) NULL;
   pinfo->comment = (char *) NULL;
 
@@ -134,8 +136,10 @@ int LoadXWD(char *fname, PICINFO *pinfo)
   fseek(ifp, 0L, 0);
 
 
-  if (getinit(ifp, &cols, &rows, &padright, &visualclass, maxval, pinfo))
+  if (getinit(ifp, &cols, &rows, &padright, &visualclass, maxval, pinfo)) {
+    fclose(ifp);
     return 0;
+  }
 
   npixels = cols * rows;
   if (cols <= 0 || rows <= 0 || npixels/cols != rows) {
@@ -260,6 +264,7 @@ int LoadXWD(char *fname, PICINFO *pinfo)
 /*********************/
 static int getinit(FILE *file, int *colsP, int *rowsP, int *padrightP, CARD32 *visualclassP, CARD32 maxv, PICINFO *pinfo)
 {
+  /* returns 1 on an error (after xwdError), 0 if the header can be used */
   int              i;
   int              grayscale;
   char             errstr[200];
@@ -277,7 +282,7 @@ static int getinit(FILE *file, int *colsP, int *rowsP, int *padrightP, CARD32 *v
   h11P = (X11WDFileHeader*) header;
 
   if (fread(&header[0], sizeof(*h11P), (size_t) 1, file) != 1)
-    return(xwdError("couldn't read X11 XWD file header"));
+    { xwdError("couldn't read X11 XWD file header"); return 1; }
 
   if (h11P->file_version != X11WD_FILE_VERSION) {
     byte_swap = 1;
@@ -310,26 +315,26 @@ static int getinit(FILE *file, int *colsP, int *rowsP, int *padrightP, CARD32 *v
 
   for (i=0; i<h11P->header_size - sizeof(*h11P); i++)
     if (getc(file) == EOF)
-      return(xwdError("couldn't read rest of X11 XWD file header"));
+      { xwdError("couldn't read rest of X11 XWD file header"); return 1; }
 
   /* Check whether we can handle this dump. */
   if (h11P->pixmap_depth > 24)
-    return(xwdError("can't handle X11 pixmap_depth > 24"));
+    { xwdError("can't handle X11 pixmap_depth > 24"); return 1; }
 
   if (h11P->bits_per_rgb > 24)
-    return(xwdError("can't handle X11 bits_per_rgb > 24"));
+    { xwdError("can't handle X11 bits_per_rgb > 24"); return 1; }
 
   if (h11P->pixmap_format != ZPixmap && h11P->pixmap_depth != 1)  {
     sprintf(errstr, "can't handle X11 pixmap_format %ld with depth != 1",
 	    (long)h11P->pixmap_format);
-    return(xwdError(errstr));
+    { xwdError(errstr); return 1; }
   }
 
   if (h11P->bitmap_unit != 8 && h11P->bitmap_unit != 16 &&
       h11P->bitmap_unit != 32)  {
     sprintf(errstr, "X11 bitmap_unit (%ld) is non-standard - can't handle",
 	    (long)h11P->bitmap_unit);
-    return(xwdError(errstr));
+    { xwdError(errstr); return 1; }
   }
 
   grayscale = 1;
@@ -337,9 +342,9 @@ static int getinit(FILE *file, int *colsP, int *rowsP, int *padrightP, CARD32 *v
     int bufsize = h11P->ncolors * sizeof(X11XColor);
 
     if (bufsize/sizeof(X11XColor) != h11P->ncolors)
-      return(xwdError("too many colors"));
+      { xwdError("too many colors"); return 1; }
     x11colors = (X11XColor*) malloc(bufsize);
-    if (!x11colors) return(xwdError("out of memory"));
+    if (!x11colors) { xwdError("out of memory"); return 1; }
 
     if (h11P->header_size + bufsize
 	+ h11P->pixmap_height * h11P->bytes_per_line + h11P->ncolors * 4
@@ -348,16 +353,16 @@ static int getinit(FILE *file, int *colsP, int *rowsP, int *padrightP, CARD32 *v
     if (word64) {
       for (i = 0; i < h11P->ncolors; ++i) {
 	if (fread(&pad, sizeof(pad), (size_t) 1, file ) != 1)
-	  return(xwdError("couldn't read X11 XWD colormap"));
+	  { xwdError("couldn't read X11 XWD colormap"); return 1; }
 
 	if (fread( &x11colors[i], sizeof(X11XColor), (size_t) 1, file) != 1)
-	  return(xwdError("couldn't read X11 XWD colormap"));
+	  { xwdError("couldn't read X11 XWD colormap"); return 1; }
       }
     }
     else {
       if (fread(x11colors, sizeof(X11XColor), (size_t) h11P->ncolors, file)
 	  != h11P->ncolors)
-	return(xwdError("couldn't read X11 XWD colormap"));
+	{ xwdError("couldn't read X11 XWD colormap"); return 1; }
     }
 
     for (i = 0; i < h11P->ncolors; ++i) {
@@ -578,6 +583,7 @@ static int xwdError(const char *st)
 {
   if (pic8  != NULL) free(pic8);
   if (pic24 != NULL) free(pic24);
+  pic8 = pic24 = (byte *) NULL;
 
   SetISTR(ISTR_WARNING,"%s:  %s", bname, st);
   return 0;
