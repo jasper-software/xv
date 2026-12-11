@@ -489,13 +489,12 @@ static void getcolorshift (CARD32 mask, int *rightshift, int *leftshift)
       uu >>= 1;
   }
 
-  while (uu != 0)
+  /* counts the run of 1 bits; a mask with a gap in it (a damaged file) would loop forever
+     if only the 1 bits were shifted out */
+  while (uu & 1)
   {
-      if (uu & 1)
-      {
-          lshift++;
-          uu >>= 1;
-      }
+      lshift++;
+      uu >>= 1;
   }
   *rightshift = rshift;
   *leftshift = CHAR_BIT * sizeof(pixel) - lshift;
@@ -646,10 +645,11 @@ static int readbigshort(FILE *in, CARD16 *sP)
 
 static int readbiglong(FILE *in, CARD32 *lP)
 {
-  *lP  = (getc(in) & 0xff) << 24;
-  *lP |= (getc(in) & 0xff) << 16;
-  *lP |= (getc(in) & 0xff) << 8;
-  *lP |=  getc(in) & 0xff;
+  /* unsigned, so that a byte of 0x80 or more (or EOF) can't overflow an int */
+  *lP  = (CARD32) (getc(in) & 0xff) << 24;
+  *lP |= (CARD32) (getc(in) & 0xff) << 16;
+  *lP |= (CARD32) (getc(in) & 0xff) << 8;
+  *lP |= (CARD32)  getc(in) & 0xff;
 
   if (ferror(in)) return -1;
   return 0;
@@ -668,10 +668,11 @@ static int readlittleshort(FILE *in, CARD16 *sP)
 
 static int readlittlelong(FILE *in, CARD32 *lP)
 {
-  *lP  =  getc(in) & 0xff;
-  *lP |= (getc(in) & 0xff) << 8;
-  *lP |= (getc(in) & 0xff) << 16;
-  *lP |= (getc(in) & 0xff) << 24;
+  /* unsigned, so that a byte of 0x80 or more (or EOF) can't overflow an int */
+  *lP  = (CARD32)  getc(in) & 0xff;
+  *lP |= (CARD32) (getc(in) & 0xff) << 8;
+  *lP |= (CARD32) (getc(in) & 0xff) << 16;
+  *lP |= (CARD32) (getc(in) & 0xff) << 24;
 
   if (ferror(in)) return -1;
   return 0;
