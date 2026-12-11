@@ -137,8 +137,8 @@ int LoadPM(char *fname, PICINFO *pinfo)
     return( pmError(bname, "unable to malloc PM picture") );
 
   if (fread(thePic.pm_image, (size_t) isize, (size_t) 1, fp) != 1)   {
-    free(thePic.pm_image);
-    return( pmError(bname, "file read error") );
+    fclose(fp);
+    return( pmError(bname, "file read error") );   /* this frees pm_image */
   }
 
 
@@ -354,6 +354,7 @@ static int pmError(const char *fname, const char *st)
 {
   SetISTR(ISTR_WARNING,"%s:  %s", fname, st);
   if (thePic.pm_image != NULL) free(thePic.pm_image);
+  thePic.pm_image = (char *) NULL;   /* so that it can't be freed twice */
   return 0;
 }
 
