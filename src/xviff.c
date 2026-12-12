@@ -96,13 +96,23 @@ int LoadIFF(char *fname, PICINFO *pinfo)
   filesize = ftell(fp);
   fseek(fp, 0L, 0);
 
+  /* "FORM", its length and "ILBM" take 12 bytes */
+  if (filesize < 12) {
+    fclose(fp);
+    return (iffError(bname, "file too short"));
+  }
+
   /* allocate memory for complete file */
   if((databuf = (byte *) malloc((size_t) filesize)) == NULL) {
     fclose(fp);
     FatalError("xviff: cannot malloc file buffer");
   }
 
-  fread(databuf, (size_t) filesize, (size_t) 1, fp);
+  if (fread(databuf, (size_t) filesize, (size_t) 1, fp) != 1) {
+    fclose(fp);
+    free(databuf);
+    return (iffError(bname, "cannot read file"));
+  }
   fclose(fp);
 
 
@@ -136,10 +146,18 @@ int LoadIFF(char *fname, PICINFO *pinfo)
   /* main decoding loop. searches IFF chunks and handles them. terminates when
      BODY chunk was found or dataptr ran over end of file */
 
-  while ((rv<0) && (dataptr < (databuf + filesize))) {
+  while ((rv<0) && (dataptr + 8 <= (databuf + filesize))) {
+    /* bytes in the file after this chunk's ID and length */
+    long available = (long) ((databuf + filesize) - (dataptr + 8));
+
     chunkLen = (iff_getlong(dataptr + 4) + 1) & 0xfffffffe; /* make even */
+    if (chunkLen > available) chunkLen = available;     /* truncated file */
 
     if (strncmp((char *) dataptr, "BMHD", (size_t) 4)==0) { /* BMHD chunk? */
+      if (chunkLen < 20) {
+        free(databuf);
+        return (iffError(bname, "truncated BMHD chunk"));
+      }
       bmhd_width       = iff_getword(dataptr + 8);      /* width of picture */
       bmhd_height      = iff_getword(dataptr + 8 + 2);  /* height of picture */
       bmhd_bitplanes   = *(dataptr + 8 + 8);            /* # of bitplanes */
@@ -151,14 +169,17 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 
       npixels = bmhd_width * bmhd_height;  /* 65535*65535 max */
       if (bmhd_width <= 0 || bmhd_height <= 0
-          || npixels/bmhd_width != bmhd_height)
+          || npixels/bmhd_width != bmhd_height) {
+        free(databuf);
         return (iffError(bname, "xviff: image dimensions out of range"));
+      }
     }
 
 
     else if (strncmp((char *) dataptr, "CMAP", (size_t) 4)==0) { /* CMAP ? */
       cmapptr = dataptr + 8;
       colors = chunkLen / 3;                            /* calc no of colors */
+      if (colors > 256) colors = 256;                   /* size of pinfo's map */
 
       /* copy colors to color map */
       for (i=0; i < colors; i++) {
@@ -173,8 +194,10 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 
 
     else if (strncmp((char *) dataptr, "CAMG", (size_t) 4)==0) {  /* CAMG ? */
-      camg_viewmode = iff_getlong(dataptr + 8);             /* get viewmodes */
-      CAMGok = 1;                                       /* got CAMG */
+      if (chunkLen >= 4) {
+        camg_viewmode = iff_getlong(dataptr + 8);           /* get viewmodes */
+        CAMGok = 1;                                     /* got CAMG */
+      }
       dataptr += 8 + chunkLen;                          /* to next chunk */
     }
 
@@ -193,16 +216,18 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 	     decompressed in interleaved Amiga bitplane format) */
 
 	  int bytes_per_bitplane = byte_width * bmhd_height; /* 536862720 max */
-          long decomp_bufsize = bytes_per_bitplane * bmhd_bitplanes;
+          long decomp_bufsize = (long) bytes_per_bitplane * bmhd_bitplanes;
 
 	  if (byte_width <= 0 || bmhd_height <= 0 ||
 	      bytes_per_bitplane/byte_width != bmhd_height ||
 	      decomp_bufsize/bytes_per_bitplane != bmhd_bitplanes)
 	  {
+	    free(databuf);
 	    return (iffError(bname, "xviff: image dimensions out of range"));
 	  }
 
-	  if ((decomp_mem = (byte *)malloc((size_t) decomp_bufsize)) != NULL) {
+	  /* zeroed, so the lines a truncated BODY doesn't hold get color 0 */
+	  if ((decomp_mem = (byte *)calloc((size_t) decomp_bufsize, 1)) != NULL) {
 	    decomprle(dataptr + 8, decomp_mem, chunkLen, decomp_bufsize);
 	    bodyptr = decomp_mem;                 /* -> uncompressed BODY */
 	    free(databuf);                        /* free old data buffer */
@@ -211,6 +236,23 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 	  else {
 	    free(databuf);
 	    FatalError("xviff: cannot malloc() decrunch buffer");
+	  }
+	}
+
+	else {
+	  /* uncompressed BODY: if the file is truncated, copy what it holds
+	     into a zeroed buffer of the full size */
+	  long bodysize = (long) byte_width * bmhd_height * bmhd_bitplanes;
+
+	  if (chunkLen < bodysize) {
+	    if ((decomp_mem = (byte *) calloc((size_t) bodysize, 1)) == NULL) {
+	      free(databuf);
+	      return (iffError(bname, "xviff: no memory for truncated BODY"));
+	    }
+	    memcpy(decomp_mem, bodyptr, (size_t) chunkLen);
+	    bodyptr = decomp_mem;
+	    free(databuf);
+	    databuf = NULL;
 	  }
 	}
 
@@ -369,7 +411,7 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 	  else if (fmt == ILBM_EHB) {
 	    if (DEBUG) fprintf(stderr,"Doubling CMAP for EHB mode\n");
 
-	    for (i=0; i<32; i++) {
+	    for (i=0; i<32 && i + colors < 256; i++) {
 	      pinfo->r[i + colors] = pinfo->r[i] >> 1;
 	      pinfo->g[i + colors] = pinfo->g[i] >> 1;
 	      pinfo->b[i + colors] = pinfo->b[i] >> 1;
@@ -452,6 +494,9 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 
   if (rv != 1) free(picptr);
 
+  /* the file ended before a BODY chunk */
+  if (rv < 0) return (iffError(bname, "no BODY chunk (truncated file?)"));
+
   return rv;
 }
 
@@ -495,7 +540,8 @@ static void decomprle(byte *sptr, byte *dptr, register long int slen, register l
 
     else if (codeByte > 0x80) {
       codeByte = 0x81 - (codeByte & 0x7f);
-      if ((slen > (long) 0) && (dlen >= (long) codeByte)) {
+      /* the control byte and the byte to repeat */
+      if ((slen > (long) 1) && (dlen >= (long) codeByte)) {
 	dataByte = *sptr++;
 	slen -= 2;
 	dlen -= codeByte;
@@ -506,6 +552,8 @@ static void decomprle(byte *sptr, byte *dptr, register long int slen, register l
       }
       else slen = 0;
     }
+
+    else slen--;                        /* 0x80: no operation */
   }
 }
 
