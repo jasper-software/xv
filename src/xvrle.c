@@ -25,7 +25,8 @@
 #define     H_COMMENT           0x8   /* if set, comments present */
 
 
-#define GETINT(fp) (c=getc(fp), c1=getc(fp), (c1<<8) + c )
+/* at EOF the bytes are 0xff (65535); the EOF checks catch it afterwards */
+#define GETINT(fp) (c=getc(fp), c1=getc(fp), ((c1 & 0xff) << 8) + (c & 0xff) )
 
 static void read_rle PARM((FILE *, byte *, int, int, int, int));
 static int  rleError PARM((const char *, const char *));
@@ -66,8 +67,10 @@ int LoadRLE(char *fname, PICINFO *pinfo)
 
   /* read the magic number */
   c = getc(fp);  c1 = getc(fp);
-  if ((c != 0x52) || (c1 != 0xcc))
+  if ((c != 0x52) || (c1 != 0xcc)) {
+    fclose(fp);
     return(rleError(bname, "unrecognized magic number"));
+  }
 
 
   xpos       = GETINT(fp);    /* read rest of header info */
@@ -79,6 +82,12 @@ int LoadRLE(char *fname, PICINFO *pinfo)
   pixelbits  = getc(fp);
   ncmap      = getc(fp);
   c          = getc(fp);
+
+  /* log2 of the colormap length; maps[] keeps the first 256 entries */
+  if (c < 0 || c > 16) {
+    fclose(fp);
+    return rleError(bname, "Bogus colormap length in RLE header.\n");
+  }
   cmaplen = (1L << c);
 
   if (DEBUG) {
@@ -112,7 +121,7 @@ int LoadRLE(char *fname, PICINFO *pinfo)
   for (i=0; i<ncmap; i++) {
     for (j = 0; j<cmaplen; j++) {
       k = GETINT(fp);
-      if (i<3) maps[i][j] = k>>8;
+      if (i<3 && j<256) maps[i][j] = k>>8;
     }
   }
 
@@ -183,7 +192,7 @@ int LoadRLE(char *fname, PICINFO *pinfo)
   if (ncmap==0 || ncmap==1 || ncmap == 3 || ncmap == ncolors) { /* ok */ }
   else errstr = "Invalid # of colormap channels in RLE file.\n";
 
-  if (w<1 || h<1)
+  if (w<1 || h<1 || (long) w * h > INT_MAX / 3)
     errstr = "Bogus size in RLE header.\n";
 
 
@@ -336,7 +345,7 @@ static void read_rle(FILE *fp, byte *img, int w, int h, int ncolors, int ncmap)
 
       for (i=0; i<operand; i++, ip+=bperpix) {
 	c = getc(fp);
-	if (plane<ncolors && posy<h && (posx+i < w)) *ip = c;
+	if (plane<bperpix && posy<h && (posx+i < w)) *ip = c;
       }
 
       if (operand & 1) getc(fp);  /* word boundary */
@@ -354,7 +363,7 @@ static void read_rle(FILE *fp, byte *img, int w, int h, int ncolors, int ncmap)
       ip = img + ((h-posy-1) * w*bperpix) + posx*bperpix + plane;
 
       for (i=0; i<operand; i++, ip+=bperpix) {
-	if (plane<ncolors && posy<h && (posx+i < w)) *ip = pixval;
+	if (plane<bperpix && posy<h && (posx+i < w)) *ip = pixval;
       }
 
       /*  if (operand & 1) getc(fp); */  /* word boundary */
