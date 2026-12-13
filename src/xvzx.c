@@ -124,9 +124,8 @@ int LoadZX(char *fname, PICINFO *pinfo)
 
   pinfo->colType = F_FULLCOLOR;
   pinfo->frmType = F_ZX;		/* Save as SCREEN$ */
-  sprintf(pinfo->fullInfo, "Spectrum SCREEN$, load address %04x",
-                                 zxfile[16]+256*zxfile[17]);
-  strcpy(pinfo->shrtInfo, "Spectrum SCREEN$.");
+  strcpy(pinfo->fullInfo, "ZX Spectrum SCREEN$ (+3DOS)");
+  strcpy(pinfo->shrtInfo, "ZX Spectrum SCREEN$ (+3DOS).");
 
   /* Almost as an afterthought, check that the +3DOS header is valid.
 
@@ -249,8 +248,9 @@ static void CellZX(byte *pic, int w, int h, byte *rmap, byte *gmap, byte *bmap, 
 
 	offset = cy*32 + cx + 0x1880;
 
-	/* Set the high-intensity bit if ink is high-intensity */
-	if (ink & 8) zxfile[offset] = 0x40; else zxfile[offset] = 0;
+	/* Set the high-intensity bit if ink or paper is high-intensity: they share it. Black is
+	   never high-intensity, so a cell where black was the most common colour (the ink) lost BRIGHT */
+	if ((ink | paper) & 8) zxfile[offset] = 0x40; else zxfile[offset] = 0;
 	zxfile[offset] |= ((paper & 7) << 3);
 	zxfile[offset] |=  (ink & 7);
 
