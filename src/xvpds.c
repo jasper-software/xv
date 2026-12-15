@@ -585,7 +585,7 @@ int LoadPDS(char *fname, PICINFO *pinfo)
 	returnp=TRUE;
       }
 
-      if (sscanf(tmp," NL = %d",&h) != 1) {
+      else if (sscanf(tmp," NL = %d",&h) != 1) {
 	SetISTR(ISTR_WARNING,"LoadPDS: bad scan NL in VICAR\n");
 	returnp=TRUE;
       }
@@ -595,7 +595,7 @@ int LoadPDS(char *fname, PICINFO *pinfo)
 	returnp=TRUE;
       }
 
-      if (sscanf(tmp, " NS = %d",&w) != 1) {
+      else if (sscanf(tmp, " NS = %d",&w) != 1) {
 	SetISTR(ISTR_WARNING,"LoadPDS: bad scan NS in VICAR\n");
 	returnp=TRUE;
       }
