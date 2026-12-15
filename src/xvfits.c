@@ -15,6 +15,7 @@
  */
 
 #include "xv.h"
+#include <limits.h>      /* INT_MAX */
 
 #define NCARDS    (36)
 #define BLOCKSIZE (2880)
@@ -802,17 +803,20 @@ static int ftgbyte(FITS *fs, byte *cbuff, int nelem)
 
   /* allocate a buffer to store the image */
   if (fs->bitpix == 16) {
-    bufsize = nelem * sizeof(short int);
-    if (bufsize/nelem != (int)sizeof(short int))
+    if (nelem > INT_MAX / (int)sizeof(short int))
       overflow = 1;
+    else
+      bufsize = nelem * sizeof(short int);
   } else if (fs->bitpix == 32) {
-    bufsize = nelem * sizeof(int);
-    if (bufsize/nelem != (int)sizeof(short int))
+    if (nelem > INT_MAX / (int)sizeof(int))
       overflow = 1;
+    else
+      bufsize = nelem * sizeof(int);
   } else {
-    bufsize = nelem * fs->size;  /* float, double */
-    if (bufsize/nelem != fs->size)
+    if (fs->size <= 0 || nelem > INT_MAX / fs->size)  /* float, double */
       overflow = 1;
+    else
+      bufsize = nelem * fs->size;
   }
 
   if (overflow) {
@@ -839,7 +843,7 @@ static int ftgbyte(FITS *fs, byte *cbuff, int nelem)
     float scale;
 
     min = max = buffer[0];
-    for (i=1; i < n; i++, buffer++) maxmin(*buffer, max, min);
+    for (i=1; i < n; i++) maxmin(buffer[i], max, min);
     scale = (max == min) ? 0. : 255./(float)(max-min);
 
     /* rescale and convert */
@@ -855,7 +859,7 @@ static int ftgbyte(FITS *fs, byte *cbuff, int nelem)
     float scale, fmin;
 
     min = max = buffer[0];
-    for (i=1; i < n; i++, buffer++) maxmin(*buffer, max, min);
+    for (i=1; i < n; i++) maxmin(buffer[i], max, min);
     scale = (max == min) ? 1. : 255./((double)max-(double)min);
     fmin = (float)min;
 
@@ -876,7 +880,7 @@ static int ftgbyte(FITS *fs, byte *cbuff, int nelem)
     float max, min, maxmin_t, scale;
 
     min = max = buffer[0];
-    for (i=1; i < n; i++, buffer++) maxmin(*buffer, max, min);
+    for (i=1; i < n; i++) maxmin(buffer[i], max, min);
     scale = (max == min) ? 0. : 255./(max-min);
 
     /* rescale and convert */
@@ -891,7 +895,7 @@ static int ftgbyte(FITS *fs, byte *cbuff, int nelem)
     double max, min, maxmin_t, scale;
 
     min = max = buffer[0];
-    for (i=1; i < n; i++, buffer++) maxmin(*buffer, max, min);
+    for (i=1; i < n; i++) maxmin(buffer[i], max, min);
     scale = (max == min) ? 0. : 255./(max-min);
 
     /* rescale and convert */
