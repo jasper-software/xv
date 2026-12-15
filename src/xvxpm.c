@@ -72,6 +72,7 @@ int LoadXPM(char *fname, PICINFO *pinfo)
   long     filesize;
   int      w, h, nc, cpp, line_pos;
   int      npixels;
+  int      warned;		/* an unknown color spec was reported */
   short    i, j, k;		/* for() loop indexes */
   hentry  *clmp;		/* colormap hash-table */
   hentry  *c_sptr;		/* cmap hash-table search pointer*/
@@ -158,6 +159,7 @@ int LoadXPM(char *fname, PICINFO *pinfo)
 
   /* Now, we need to read the colormap. */
   pinfo->colType = F_BWDITHER;
+  warned = 0;
   for (i = 0 ; i < nc ; i++) {
     while (((c = XpmGetc(fp))!=EOF) && (c != '"')) ;
     if (c != '"')
@@ -256,8 +258,13 @@ int LoadXPM(char *fname, PICINFO *pinfo)
 
 	if (strcasecmp(color, "None") == 0) rgb = 0xb2c0dc;  /* infobg */
 	else {
-	  SetISTR(ISTR_INFO, "%s:  unknown color spec '%s'", bname, color);
-	  Timer(1000);
+	  /* report (and pause to show) only the first one: a damaged
+	   * colormap can have hundreds, a second each */
+	  if (!warned) {
+	    SetISTR(ISTR_INFO, "%s:  unknown color spec '%s'", bname, color);
+	    Timer(1000);
+	    warned = 1;
+	  }
 	  rgb = 0x808080;
 	}
 
