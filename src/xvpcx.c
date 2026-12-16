@@ -303,10 +303,11 @@ static int pcxLoadImage24(const char *fname, FILE *fp, PICINFO *pinfo, byte *hdr
   }
 
 
-  /* scale all RGB to range 0-255, if they aren't */
+  /* scale 6-bit values (0-63, as in old VGA files) to the range 0-255;
+     a picture with any value above 63 has 8-bit values and stays as it is */
 
-  if (maxv<255) {
-    for (i=0; i<=maxv; i++) scale[i] = (i * 255) / maxv;
+  if (maxv <= 63) {
+    for (i=0; i<=maxv; i++) scale[i] = (i * 255) / 63;
 
     for (i=0, pix=pic24; i<h; i++) {
       if ((i&0x3f)==0) WaitCursor();
