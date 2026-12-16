@@ -173,25 +173,20 @@ byte *Smooth24(byte *pic824, int is24, int swide, int shigh, int dwide, int dhig
 	  pC = (apx * (128 - apy)) >> 7; /* div 128 */
 	  pD = 128 - (pA + pB + pC);
 
+	  /* sum the four weighted parts first, then round once (the weights
+	     add up to 128, so the sum stays within 0..255) */
 	  if (is24) {
-	    *pp++ = (((int) (pA * rA))>>7) + (((int) (pB * rB))>>7) +
-	            (((int) (pC * rC))>>7) + (((int) (pD * rD))>>7);
-
-	    *pp++ = (((int) (pA * gA))>>7) + (((int) (pB * gB))>>7) +
-	            (((int) (pC * gC))>>7) + (((int) (pD * gD))>>7);
-
-	    *pp++ = (((int) (pA * bA))>>7) + (((int) (pB * bB))>>7) +
-	            (((int) (pC * bC))>>7) + (((int) (pD * bD))>>7);
+	    *pp++ = ((int) (pA * rA + pB * rB + pC * rC + pD * rD) + 64) >> 7;
+	    *pp++ = ((int) (pA * gA + pB * gB + pC * gC + pD * gD) + 64) >> 7;
+	    *pp++ = ((int) (pA * bA + pB * bB + pC * bC + pD * bD) + 64) >> 7;
 	  }
 	  else {  /* 8-bit pic */
-	    *pp++ = (((int)(pA * rmap[cA]))>>7) + (((int)(pB * rmap[cB]))>>7) +
-	            (((int)(pC * rmap[cC]))>>7) + (((int)(pD * rmap[cD]))>>7);
-
-	    *pp++ = (((int)(pA * gmap[cA]))>>7) + (((int)(pB * gmap[cB]))>>7) +
-	            (((int)(pC * gmap[cC]))>>7) + (((int)(pD * gmap[cD]))>>7);
-
-	    *pp++ = (((int)(pA * bmap[cA]))>>7) + (((int)(pB * bmap[cB]))>>7) +
-  	            (((int)(pC * bmap[cC]))>>7) + (((int)(pD * bmap[cD]))>>7);
+	    *pp++ = ((int) (pA * rmap[cA] + pB * rmap[cB] +
+	                    pC * rmap[cC] + pD * rmap[cD]) + 64) >> 7;
+	    *pp++ = ((int) (pA * gmap[cA] + pB * gmap[cB] +
+	                    pC * gmap[cC] + pD * gmap[cD]) + 64) >> 7;
+	    *pp++ = ((int) (pA * bmap[cA] + pB * bmap[cB] +
+	                    pC * bmap[cC] + pD * bmap[cD]) + 64) >> 7;
 	  }
 	}
       }
