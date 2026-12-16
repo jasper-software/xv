@@ -70,7 +70,7 @@ int LoadIFF(char *fname, PICINFO *pinfo)
   int           rv;
   int           BMHDok, CAMGok;
   int           bmhd_width, bmhd_height, bmhd_bitplanes;
-  int           i, j, k, lineskip, colors, fmt;
+  int           i, j, k, lineskip, colors, fmt, fourbit;
   int           npixels = 0; /* needs to be initialized _outside_ while-loop */
   byte          bmhd_compression;
   long          chunkLen, camg_viewmode;
@@ -253,10 +253,24 @@ int LoadIFF(char *fname, PICINFO *pinfo)
 	  case ILBM_HAM:    colors = 16; break;
 	  }
 
-	  for (i=0; i < colors; i++) {
-	    pinfo->r[i] = (pinfo->r[i] >> 4) * 17;
-	    pinfo->g[i] = (pinfo->g[i] >> 4) * 17;
-	    pinfo->b[i] = (pinfo->b[i] >> 4) * 17;
+	  /* An old Amiga palette has 4 bits per channel, stored in the high
+	     nibble (0xF0 for full intensity): scale those to 0-255.  A palette
+	     in which any low nibble is set has 8 bits per channel (AGA) and
+	     stays as it is. */
+	  fourbit = 1;
+	  for (i=0; i < colors && i < 256; i++) {
+	    if ((pinfo->r[i] | pinfo->g[i] | pinfo->b[i]) & 0x0f) {
+	      fourbit = 0;
+	      break;
+	    }
+	  }
+
+	  if (fourbit) {
+	    for (i=0; i < colors; i++) {
+	      pinfo->r[i] = (pinfo->r[i] >> 4) * 17;
+	      pinfo->g[i] = (pinfo->g[i] >> 4) * 17;
+	      pinfo->b[i] = (pinfo->b[i] >> 4) * 17;
+	    }
 	  }
 	}
 
